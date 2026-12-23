@@ -178,10 +178,13 @@ missing_tests.txt
 # secrets. The bare pattern also catches any nested var/ directory.
 var/
 
-# Generated university GUI source catalogs are deployable localization assets.
-# The leading slash anchors these to the repository-root var/, and each level
-# must be re-included before its contents can be: git cannot re-include a file
-# whose parent directory is still excluded.
+# Translation catalogs are deployable localization assets, not runtime data:
+# the generated GUI catalog (gui_auto.json) and the hand-written ones beside
+# it, plus the shared platform catalogs (common.json). Only gui_auto.json used
+# to be re-included, so a fresh clone lost every other catalog and the GUI
+# showed raw keys. The leading slash anchors these to the repository-root
+# var/, and each level must be re-included before its contents can be: git
+# cannot re-include a file whose parent directory is still excluded.
 !/var/
 /var/*
 !/var/data/
@@ -190,8 +193,14 @@ var/
 /var/data/university/*
 !/var/data/university/locales/
 /var/data/university/locales/**
-!/var/data/university/locales/*/
-!/var/data/university/locales/*/gui_auto.json
+!/var/data/university/locales/**/
+!/var/data/university/locales/**/*.json
+!/var/data/platform/
+/var/data/platform/*
+!/var/data/platform/locales/
+/var/data/platform/locales/**
+!/var/data/platform/locales/**/
+!/var/data/platform/locales/**/*.json
 
 # --- Node / React Native ---
 # Dependencies are reinstalled from the committed package-lock.json with

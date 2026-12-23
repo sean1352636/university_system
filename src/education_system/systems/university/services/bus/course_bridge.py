@@ -185,6 +185,19 @@ def install_views(conn=None) -> bool:
     try:
         if own:
             conn = get_connection()
+        # The views read course_curriculum (admissions) and course_module_map
+        # (timetable), which are otherwise made only when those screens open:
+        # create them first so a reader that runs earlier (the dashboard)
+        # does not fail on "no such table". Both are idempotent;
+        # ensure_bridge_schema commits.
+        from education_system.systems.university.domains.admissions.domain.services.admissions_selection.schema import (
+            ensure_selection_schema,
+        )
+        from education_system.systems.university.domains.teaching.domain.timetable_bridge import (
+            ensure_bridge_schema,
+        )
+        ensure_selection_schema(conn.cursor())
+        ensure_bridge_schema(conn)
         current = conn.execute(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='view' AND name IN "
             "(" + ",".join(f"'{n}'" for n in _VIEW_NAMES) + ")"
