@@ -55,6 +55,10 @@ COLUMNS = (
     ("exam_accommodations", "source_accommodation_id", "INTEGER"),
     ("student_accommodations", "source_accommodation_id", "INTEGER"),
     ("extension_requests", "source_accommodation_id", "INTEGER"),
+    # written on the extensions the bus grants and withdraws; the
+    # extension_requests definitions disagree on these and some lack them
+    ("extension_requests", "reviewer_notes", "TEXT"),
+    ("extension_requests", "approved_extension_days", "INTEGER DEFAULT 0"),
     ("accommodations", "request_id", "INTEGER"),
 )
 

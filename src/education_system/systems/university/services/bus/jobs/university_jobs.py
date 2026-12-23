@@ -52,6 +52,15 @@ def _call(module: str, name: str, **kwargs):
     return getattr(importlib.import_module(f"{_UNI}.{module}"), name)(**kwargs)
 
 
+def _safeguarding(name: str, **kwargs):
+    """A safeguarding notifications job. The safeguarding database has its
+    own lifecycle: its tables are made by ``init_db``, which otherwise runs
+    only when a safeguarding screen opens, so a job that ran first failed
+    with "no such table". ``init_db`` is idempotent."""
+    _call("domains.safeguarding.infrastructure.db", "init_db")
+    return _call("domains.safeguarding.application.services.notifications", name, **kwargs)
+
+
 def _cohort_year() -> int:
     """The start year of the current academic year (September to August)."""
     today = date.today()
@@ -61,8 +70,7 @@ def _cohort_year() -> int:
 FREQUENT = (
     ("assignment_schedule_and_reminders", lambda: _call(
         "domains.assessment.domain.assignments.assignment_rules.runner", "run")),
-    ("safeguarding_email_retry", lambda: _call(
-        "domains.safeguarding.application.services.notifications", "retry_queued_emails")),
+    ("safeguarding_email_retry", lambda: _safeguarding("retry_queued_emails")),
 )
 DAILY = (
     ("degree_audit", lambda: _call("services.bus.jobs.degree_audit",
@@ -74,12 +82,10 @@ DAILY = (
                                       "sweep_cohort_attendance_risk")),
     ("data_retention", lambda: _call(
         "domains.governance.infrastructure.data_lifecycle_store", "daily_job")),
-    ("safeguarding_sla_alerts", lambda: _call(
-        "domains.safeguarding.application.services.notifications", "stuck_case_alerts")),
+    ("safeguarding_sla_alerts", lambda: _safeguarding("stuck_case_alerts")),
     ("complaint_reminders", lambda: _call("application.complaints.procedure",
                                           "run_reminders")),
-    ("safeguarding_digest", lambda: bool(_call(
-        "domains.safeguarding.application.services.notifications", "daily_dsl_digest"))),
+    ("safeguarding_digest", lambda: bool(_safeguarding("daily_dsl_digest"))),
 )
 
 
