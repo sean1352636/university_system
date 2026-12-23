@@ -202,15 +202,53 @@ COPIES = (
     ("chapter_members", "INSERT OR IGNORE INTO chapter_memberships (chapter_id, alumni_id, "
      "join_date, role) SELECT chapter_id, member_id, join_date, COALESCE(role, 'member') FROM "
      "chapter_members WHERE COALESCE(status, 'active') = 'active' AND member_id IS NOT NULL"),
-    # gifts written by the old CLI
-    ("alumni_donations", "INSERT INTO donations (alumni_id, amount, donation_date, campaign_id, "
-     "payment_method, is_recurring, notes, donation_type, status) SELECT CAST(d.alumni_id AS "
-     "TEXT), COALESCE(d.amount, d.donation_amount), d.donation_date, d.campaign_id, "
-     "d.payment_method, d.is_recurring, COALESCE(d.purpose, d.fund_designation, '') || ' (from "
-     "alumni_donations #' || d.donation_id || ')', COALESCE(d.donation_type, 'general'), "
-     "'received' FROM alumni_donations d WHERE NOT EXISTS (SELECT 1 FROM donations x WHERE "
-     "x.notes LIKE '%(from alumni_donations #' || d.donation_id || ')%')"),
+    # gifts written by the old CLI: built from the columns present, see below
+    ("alumni_donations", None),
 )
+
+# ``alumni_donations`` exists in more than one shape: the old CLI wrote
+# ``amount``/``purpose``, the university schema creates ``donation_amount``/
+# ``fund_designation``, and the sixth-form schema ``amount_pence``/
+# ``restricted_to``/``notes``. Each target column of the copy is filled from
+# the first of its candidate source expressions whose column exists, else
+# from the fallback. A fixed column list fails on every other shape.
+_DONATION_SOURCES = (
+    # (target, ((source column, expression), ...), fallback)
+    ("amount", (("amount", "d.amount"), ("donation_amount", "d.donation_amount"),
+                ("amount_pence", "d.amount_pence / 100.0")), "0"),
+    ("donation_date", (("donation_date", "d.donation_date"),), "date('now')"),
+    ("campaign_id", (("campaign_id", "d.campaign_id"),), "NULL"),
+    ("payment_method", (("payment_method", "d.payment_method"),), "NULL"),
+    ("is_recurring", (("is_recurring", "d.is_recurring"),), "0"),
+    ("note", (("purpose", "d.purpose"), ("fund_designation", "d.fund_designation"),
+              ("restricted_to", "d.restricted_to"), ("notes", "d.notes")), "''"),
+    ("donation_type", (("donation_type", "d.donation_type"),), "'general'"),
+)
+
+
+def _coalesce(present, candidates, fallback):
+    exprs = [expr for column, expr in candidates if column in present]
+    if not exprs:  # SQLite rejects a one-argument COALESCE
+        return fallback
+    return f"COALESCE({', '.join(exprs + [fallback])})"
+
+
+def _alumni_donations_copy(present):
+    """The copy of ``alumni_donations`` into ``donations`` for this table's
+    columns, or ``None`` when it lacks the ids the copy is keyed on."""
+    if not {"donation_id", "alumni_id"} <= present:
+        return None
+    e = {target: _coalesce(present, candidates, fallback)
+         for target, candidates, fallback in _DONATION_SOURCES}
+    return (
+        "INSERT INTO donations (alumni_id, amount, donation_date, campaign_id, "
+        "payment_method, is_recurring, notes, donation_type, status) SELECT CAST(d.alumni_id "
+        f"AS TEXT), {e['amount']}, {e['donation_date']}, {e['campaign_id']}, "
+        f"{e['payment_method']}, {e['is_recurring']}, {e['note']} || ' (from "
+        f"alumni_donations #' || d.donation_id || ')', {e['donation_type']}, 'received' FROM "
+        "alumni_donations d WHERE NOT EXISTS (SELECT 1 FROM donations x WHERE x.notes LIKE "
+        "'%(from alumni_donations #' || d.donation_id || ')%')"
+    )
 
 
 def _columns(execute, table):
@@ -227,9 +265,13 @@ def apply(execute) -> None:
             continue
         execute(ddl)
     for source, sql in COPIES:
-        if _columns(execute, source) and _columns(execute, "donations") and \
+        present = _columns(execute, source)
+        if present and _columns(execute, "donations") and \
                 _columns(execute, "chapter_memberships"):
-            execute(sql)
+            if sql is None:
+                sql = _alumni_donations_copy(present)
+            if sql:
+                execute(sql)
 
 
 _APPLIED: set[str] = set()

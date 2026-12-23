@@ -35,10 +35,10 @@ FOLD_ROWS = """
                            voting_start, voting_end, created_at)
     SELECT u.election_id,
            COALESCE(NULLIF(TRIM(u.position), ''), 'Election ' || u.election_id),
-           COALESCE(u.description, u.department), u.voting_start, u.voting_end,
+           {description}, u.voting_start, u.voting_end,
            COALESCE(u.status, 'upcoming'),
            u.department, u.nomination_start, u.nomination_end,
-           u.voting_start, u.voting_end, u.created_at
+           u.voting_start, u.voting_end, {created_at}
     FROM union_elections u
     WHERE NOT EXISTS (SELECT 1 FROM elections e WHERE e.id = u.election_id)
 """
@@ -75,8 +75,14 @@ def upgrade() -> None:
     for column in EXTRA_COLUMNS:
         if column not in have:
             bind.exec_driver_sql(f"ALTER TABLE elections ADD COLUMN {column} TEXT")
-    if _columns(bind, "union_elections"):
-        bind.exec_driver_sql(FOLD_ROWS)
+    legacy = _columns(bind, "union_elections")
+    if legacy:
+        # union_elections differs between databases: read only the columns it has
+        bind.exec_driver_sql(FOLD_ROWS.format(
+            description=("COALESCE(u.description, u.department)"
+                         if "description" in legacy else "u.department"),
+            created_at="u.created_at" if "created_at" in legacy else "NULL",
+        ))
         bind.exec_driver_sql(BACKFILL_ROWS)
     bind.exec_driver_sql(PAIR_VOTING_WINDOW)
 
